@@ -10,6 +10,8 @@
 
 ## Installation
 
+grpcvcr supports CPython 3.11 through 3.15.
+
 ```bash
 pip install grpcvcr
 ```

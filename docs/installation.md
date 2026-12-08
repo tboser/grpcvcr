@@ -2,8 +2,10 @@
 
 ## Requirements
 
-- Python 3.11 or higher
+- CPython 3.11 through 3.15
 - grpcio 1.50.0 or higher
+
+On Linux x86-64, Python 3.15 wheels are available starting with grpcio 1.84.0 and PyYAML 6.0.4.
 
 ## Install with pip
 

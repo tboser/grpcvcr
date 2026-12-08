@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 import grpc
@@ -149,6 +151,30 @@ class _AsyncFakeStreamingCall(aio.Call):  # type: ignore[misc]
         pass
 
 
+class _AsyncPlaybackStreamingCall(_AsyncFakeStreamingCall, aio.UnaryStreamCall, aio.StreamStreamCall):  # type: ignore[misc]
+    """Return a gRPC call for either response-streaming RPC during playback.
+
+    gRPC delegates status and cancellation to the call returned by an interceptor.
+    An iterator alone needs a call from the continuation, which playback never invokes.
+    """
+
+    @cached_property
+    def _iterator(self) -> AsyncIterator[Any]:
+        return self._iterate()
+
+    def __aiter__(self) -> AsyncIterator[Any]:
+        return self._iterator
+
+    async def read(self) -> Any:
+        return await anext(self._iterator, aio.EOF)
+
+    async def write(self, request: Any) -> None:
+        raise asyncio.InvalidStateError("RPC already finished.")
+
+    async def done_writing(self) -> None:
+        pass
+
+
 class AsyncRecordingUnaryUnaryInterceptor(RecordingInterceptorBase, aio.UnaryUnaryClientInterceptor):  # type: ignore[misc]
     """Async interceptor for unary-unary RPCs (single request, single response)."""
 
@@ -244,7 +270,7 @@ class AsyncRecordingUnaryStreamInterceptor(RecordingInterceptorBase, aio.UnarySt
                 deserializer = response_class.FromString if response_class else type(request).FromString
                 messages = [deserializer(m) for m in response.get_messages_bytes()]
 
-                return _AsyncFakeStreamingCall(
+                return _AsyncPlaybackStreamingCall(
                     messages=messages,
                     code=grpc.StatusCode[response.code],
                     details=response.details,
@@ -414,7 +440,7 @@ class AsyncRecordingStreamStreamInterceptor(RecordingInterceptorBase, aio.Stream
                 else:
                     messages = response.get_messages_bytes()
 
-                return _AsyncFakeStreamingCall(
+                return _AsyncPlaybackStreamingCall(
                     messages=messages,
                     code=grpc.StatusCode[response.code],
                     details=response.details,

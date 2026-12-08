@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Support for Python 3.14 and 3.15
 - Initial release of grpcvcr
 - Recording and playback of gRPC interactions via interceptors
 - Support for all RPC types: unary, server streaming, client streaming, bidirectional streaming

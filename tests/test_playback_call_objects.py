@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import grpc
 import pytest
 
 from grpcvcr import AsyncRecordingChannel, Cassette, RecordingChannel, RecordMode
-from grpcvcr.interceptors.aio import _AsyncFakeStreamingCall
+from grpcvcr.interceptors.aio import _AsyncFakeStreamingCall, _AsyncPlaybackStreamingCall
 from tests.test_interceptor_paths import chat_messages, strip_response_types
 from tests.test_interceptor_paths_async import chat_messages as async_chat_messages
 
@@ -74,6 +75,23 @@ class TestAsyncPlaybackCallMetadata:
             initial = await call.initial_metadata()
 
         assert dict(trailers)["x-trailer"] == "unary"
+        assert initial == ()
+        assert done == [call]
+
+    async def test_streaming_call_exposes_recorded_trailers(
+        self, grpc_target: str, async_recorded: Path, pb2, pb2_grpc
+    ) -> None:
+        playback = Cassette(async_recorded, record_mode=RecordMode.NONE)
+        done: list[object] = []
+        async with AsyncRecordingChannel(playback, grpc_target) as recording:
+            stub = pb2_grpc.TestServiceStub(recording.channel)
+            call = stub.ListUsers(pb2.ListUsersRequest(limit=2))
+            call.add_done_callback(done.append)
+            assert [message.id async for message in call] == [1, 2]
+            trailers = await call.trailing_metadata()
+            initial = await call.initial_metadata()
+
+        assert dict(trailers)["x-trailer"] == "server-stream"
         assert initial == ()
         assert done == [call]
 
@@ -147,13 +165,6 @@ class TestPlaybackWithEmptyRequestStream:
 
 
 class TestAsyncStreamingFakeCall:
-    """The async streaming fake.
-
-    grpc's own `InterceptedStreamStreamCall` wrapper leaves `_call` unset when an
-    interceptor short-circuits, so these accessors are unreachable through the stub
-    API and are covered directly.
-    """
-
     @pytest.mark.asyncio
     async def test_exposes_recorded_trailers(self) -> None:
         call = _AsyncFakeStreamingCall(
@@ -173,3 +184,15 @@ class TestAsyncStreamingFakeCall:
         call.add_done_callback(fired.append)
 
         assert fired == [call]
+
+    @pytest.mark.asyncio
+    async def test_playback_call_behaves_as_a_completed_stream(self) -> None:
+        call = _AsyncPlaybackStreamingCall(
+            messages=["response"], code=grpc.StatusCode.OK, details=None, trailing_metadata=()
+        )
+
+        assert await call.read() == "response"
+        assert await call.read() is grpc.aio.EOF
+        await call.done_writing()
+        with pytest.raises(asyncio.InvalidStateError, match="RPC already finished"):
+            await call.write("request")
